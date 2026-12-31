@@ -1,0 +1,14 @@
+#!/bin/sh
+# Register the Neo theme and make sure its files are readable by uhttpd.
+# Idempotent; touches no network, firewall or wireless settings.
+for d in /usr/share/ucode/luci/template/themes/neo /www/luci-static/neo; do
+	[ -d "$d" ] || continue
+	chown -R root:root "$d" 2>/dev/null
+	chmod 755 "$d"
+	chmod 644 "$d"/* 2>/dev/null
+done
+uci -q batch <<'UCI'
+set luci.themes.Neo='/luci-static/neo'
+commit luci
+UCI
+exit 0

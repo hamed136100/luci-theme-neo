@@ -1,0 +1,32 @@
+{#
+ Copyright 2022 Jo-Philipp Wich <jo@mein.io>
+ Licensed to the public under the Apache License 2.0.
+-#}
+
+{% include('header', { blank_page: true }) %}
+
+<div class="neo-login">
+        <div class="neo-lg-card">
+                <h1 class="neo-lg-heading">Welcome back</h1>
+
+                <form method="post" class="neo-lg-form">
+                        {% if (fuser): %}
+                        <div class="alert-message error">
+                                {{ _('Invalid username and/or password! Please try again.') }}
+                        </div>
+                        {% endif %}
+
+                        <label class="neo-lg-label" for="luci_username">{{ _('Username') }}</label>
+                        <input class="neo-lg-input" name="luci_username" id="luci_username" type="text" autocomplete="username" value="{{ entityencode(duser ?? '', true) }}">
+
+                        <label class="neo-lg-label" for="luci_password">{{ _('Password') }}</label>
+                        <input class="neo-lg-input" name="luci_password" id="luci_password" type="password" autocomplete="current-password">
+
+                        <button type="submit" class="neo-lg-submit">{{ _('Log in') }}</button>
+                </form>
+
+                <p class="neo-lg-foot">NEO-VPN panel</p>
+        </div>
+</div>
+
+{% include('footer', { blank_page: true }) %}

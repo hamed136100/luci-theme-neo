@@ -1,0 +1,718 @@
+{#
+ Copyright 2008 Steven Barth <steven@midlink.org>
+ Copyright 2012 David Menting <david@nut-bolt.nl>
+ Copyright 2008-2022 Jo-Philipp Wich <jo@mein.io>
+ Licensed to the public under the Apache License 2.0.
+-#}
+
+{%
+        import { getuid, getspnam } from 'luci.core';
+
+        const boardinfo = ubus.call('system', 'board') ?? {};
+        /* Light theme: dark mode is always off. */
+        const darkpref = null;
+        const rel = boardinfo.release ?? {};
+        const neoDist = rel.distribution ?? 'OpenWrt';
+        const neoVer = rel.version ? (rel.revision ? `${rel.version} ${rel.revision}` : rel.version) : (rel.revision ?? '');
+        const neoKernel = boardinfo.kernel ?? '';
+
+        http.prepare_content('text/html; charset=UTF-8');
+-%}
+
+<!DOCTYPE html>
+<html lang="{{ dispatcher.lang }}" {{ darkpref ? `data-darkmode="${darkpref}"` : '' }}>
+        <head>
+                <meta charset="utf-8">
+                <title>{{ striptags(`${boardinfo.hostname ?? '?'}${dispatched?.title ? ` | ${_(dispatched.title)}` : ''}`) }}</title>
+                {% if (!darkpref): %}
+                        <script>
+                                var mediaQuery = window.matchMedia('(prefers-color-scheme: dark)'),
+                                    rootElement = document.querySelector(':root'),
+                                    setDarkMode = function(match) { rootElement.setAttribute('data-darkmode', match.matches) };
+
+                                mediaQuery.addEventListener('change', setDarkMode);
+                                setDarkMode(mediaQuery);
+                        </script>
+                {% endif %}
+                <meta name="viewport" content="width=device-width, initial-scale=1">
+                <meta name="darkreader-lock">
+                <link rel="stylesheet" href="{{ media }}/neo.css?v=49">
+                {% if (node?.css): %}
+                <link rel="stylesheet" href="{{ resource }}/{{ node.css }}">
+                {% endif %}
+                {% if (css): %}
+                <style title="text/css">{{ css }}</style>
+                {% endif %}
+                <script src="{{ dispatcher.build_url('admin/translations', dispatcher.lang) }}"></script>
+                <script src="{{ resource }}/cbi.js"></script>
+                <script src="{{ media }}/neo.js?v=49" defer></script>
+        </head>
+
+        <body class="lang_{{ dispatcher.lang }} {{ entityencode(striptags(node?.title ?? ''), true) }}" data-page="{{ entityencode(join('-', ctx.request_path), true) }}">
+                {% if (!blank_page): %}
+                <header>
+                        <a class="brand" href="/" title="NEO-vpn">
+                                <span class="neo-logo" aria-hidden="true">
+                                        <svg viewBox="0 0 40 40" focusable="false"><defs><linearGradient id="neoLogoGrad" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffb347"/><stop offset=".5" stop-color="#ff8a00"/><stop offset="1" stop-color="#ff5e00"/></linearGradient></defs><path d="M20 2.5l15 8.75v17.5L20 37.5 5 28.75v-17.5z" fill="none" stroke="url(#neoLogoGrad)" stroke-width="2.2" stroke-linejoin="round"/><path d="M14 27V14l12 13V14" fill="none" stroke="url(#neoLogoGrad)" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                                </span>
+                                <span class="neo-brand-word">NEO<span class="neo-brand-vpn">-vpn</span></span>
+                        </a>
+                        <span class="neo-brand-meta"><b>{{ neoDist }}</b><small>LuCI {{ neoVer }}</small></span>
+                        {% if (neoKernel): %}
+                        <span class="neo-kernel-chip"><i aria-hidden="true"></i>Kernel {{ neoKernel }}</span>
+                        {% endif %}
+                        <nav class="neo-dock" aria-label="{{ _('Main menu') }}">
+                                <div class="neo-dock-items">
+                                        <div class="neo-halo" aria-hidden="true">
+                                                <div class="neo-halo-aura"></div>
+                                                <div class="neo-halo-outer"></div>
+                                                <div class="neo-halo-ring"></div>
+                                                <svg class="neo-halo-glint" viewBox="0 0 72 72" preserveAspectRatio="none" aria-hidden="true"><path d="M1 36 A35 35 0 0 1 71 36"/></svg>
+                                        </div>
+                                        <ul class="nav" id="topmenu" style="display:none"></ul>
+                                </div>
+                                <div class="neo-floor-light" aria-hidden="true"></div>
+                        </nav>
+                        <div class="neo-head-side">
+                                <div id="indicators" class="pull-right"></div>
+                                <div class="neo-tools">
+                                        <span class="neo-clock" id="neo-clock" aria-hidden="true"></span>
+                                        <button type="button" class="neo-tool" id="neo-lang" data-neo-i18n-title="language" aria-label="Language">فا</button>
+                                        <select class="neo-tool neo-font" id="neo-font" data-neo-i18n-title="fontSize" aria-label="Font size">
+                                                <option value="compact">A-</option>
+                                                <option value="normal" selected>A</option>
+                                                <option value="large">A+</option>
+                                        </select>
+                                </div>
+                        </div>
+                        <a class="neo-logout neo-logout-side" href="{{ dispatcher.build_url('admin/logout') }}" data-neo-i18n="logout">{{ _('Log out') }}</a>
+                </header>
+
+                <div id="maincontent" class="container">
+                        {% if (getuid() == 0 && getspnam('root')?.pwdp === ''): %}
+                                <div class="alert-message warning">
+                                        <h4>{{ _('No password set!') }}</h4>
+                                        <p>{{ _('There is no password set on this router. Please configure a root password to protect the web interface.') }}</p>
+                                        {% if (dispatcher.lookup("admin/system/admin")): %}
+                                          <div class="right"><a class="btn" href="{{ dispatcher.build_url("admin/system/admin") }}">{{ _('Go to password configuration...') }}</a></div>
+                                        {% endif %}
+                                </div>
+                        {% endif %}
+
+                        {% if (boardinfo.rootfs_type == "initramfs"): %}
+                                <div class="alert-message warning">
+                                        <h4>{{ _('System running in recovery (initramfs) mode.') }}</h4>
+                                        <p>{{ _('No changes to settings will be stored and are lost after rebooting. This mode should only be used to install a firmware upgrade') }}</p>
+                                        {% if (dispatcher.lookup("admin/system/flash")): %}
+                                          <div class="right"><a class="btn" href="{{ dispatcher.build_url("admin/system/flash") }}">{{ _('Go to firmware upgrade...') }}</a></div>
+                                        {% endif %}
+                                </div>
+                        {% endif %}
+
+                        <noscript>
+                                <div class="alert-message warning">
+                                        <h4>{{ _('JavaScript required!') }}</h4>
+                                        <p>{{ _('You must enable JavaScript in your browser or LuCI will not work properly.') }}</p>
+                                </div>
+                        </noscript>
+
+                        <div id="tabmenu" style="display:none"></div>
+                {% endif %}
+                <script>
+                        /* Reload only when the browser restores this page from its
+                         * back-forward cache (pageshow with persisted = true), so a
+                         * logged-out page is not shown again with the Back button.
+                         * Normal loads and reloads do nothing here. The logout URL is
+                         * never reloaded. */
+                        window.addEventListener('pageshow', function(ev) {
+                                if (!ev || ev.persisted !== true)
+                                        return;
+                                try {
+                                        if (location.pathname.indexOf('logout') === -1)
+                                                location.reload();
+                                } catch (e) {}
+                        });
+                </script>
+                <script>
+/* Luminous halo behind the current dock item.
+ * Critically damped spring (omega 15), mouse drag with pointer capture,
+ * stretch with scaleX (no layout change in the rAF loop) and color blend.
+ * Also keeps the menu order Status, Network, System, hides the duplicate
+ * Log out item, fits submenus inside the viewport and makes modal package
+ * dependencies collapsible.
+ * The halo is a child of the horizontal scroll area, so it scrolls with
+ * the items. All listeners are guarded and never cancel a click. */
+(function () {
+        try {
+                var dock = document.querySelector('.neo-dock');
+                var items = dock && dock.querySelector('.neo-dock-items');
+                var halo = items && items.querySelector('.neo-halo');
+                var menu = document.getElementById('topmenu');
+                if (!dock || !items || !halo || !menu) return;
+
+                var reduced = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+                var small = window.matchMedia ? window.matchMedia('(max-width: 600px)') : null;
+                var palette = [[167, 139, 250], [34, 211, 238], [251, 191, 36], [255, 43, 214], [125, 211, 252], [255, 123, 138], [52, 211, 153], [142, 152, 173]];
+                var TAB_COLOR = {
+                        status: [167, 139, 250], network: [34, 211, 238], system: [251, 191, 36],
+                        services: [255, 43, 214], software: [255, 79, 216], vpn: [125, 211, 252],
+                        firewall: [255, 123, 138], logs: [52, 211, 153]
+                };
+                function tabKeyOf(a) {
+                        var h = (a.getAttribute('href') || '').toLowerCase();
+                        var txt = (a.textContent || '').trim().toLowerCase();
+                        if (/\/admin\/status\/(logs|syslog|kernel-log)|\/admin\/(logs|syslog)/.test(h) || txt === 'logs' || txt === 'system log') return 'logs';
+                        if (/\/admin\/status/.test(h) || txt === 'status') return 'status';
+                        if (/\/admin\/network/.test(h) || txt === 'network') return 'network';
+                        if (/\/admin\/system\/(package-manager|package|opkg|software|packages)/.test(h) || txt === 'software') return 'software';
+                        if (/\/admin\/system/.test(h) || txt === 'system') return 'system';
+                        if (/\/admin\/services/.test(h) || txt === 'services') return 'services';
+                        if (/\/admin\/vpn/.test(h) || txt === 'vpn') return 'vpn';
+                        if (/firewall/.test(h) || txt === 'firewall') return 'firewall';
+                        return '';
+                }
+                var links = [], active = -1, shown = -1, centers = [];
+                var target = 0, position = 0, velocity = 0, stretch = 0, frame = 0, last = 0;
+                var color = [133, 234, 247], targetColor = [133, 234, 247];
+
+                function safe(fn) {
+                        return function (ev) {
+                                try { fn(ev); } catch (e) {}
+                        };
+                }
+
+                function isLogout(li) {
+                        var a = li && li.firstElementChild;
+                        if (!a || a.tagName !== 'A') return false;
+                        var href = a.getAttribute('href') || '';
+                        if (/\/logout(?:$|[?#\/])/.test(href)) return true;
+                        var t = (a.textContent || '').trim().toLowerCase();
+                        return t === 'log out' || t === 'logout';
+                }
+
+                function collect() {
+                        var out = [], lis = menu.children, i, li, a;
+                        for (i = 0; i < lis.length; i++) {
+                                li = lis[i];
+                                if (!li || li.tagName !== 'LI') continue;
+                                a = li.firstElementChild;
+                                if (!a || a.tagName !== 'A') continue;
+                                /* The header already has one Log out button on the
+                                 * right. Hide the duplicate menu item from the dock. */
+                                if (isLogout(li)) {
+                                        li.classList.add('neo-dock-hidden');
+                                        continue;
+                                }
+                                li.classList.remove('neo-dock-hidden');
+                                var tk = tabKeyOf(a);
+                                if (tk) li.setAttribute('data-neo-tab', tk);
+                                else li.removeAttribute('data-neo-tab');
+                                out.push(a);
+                        }
+                        links = out;
+                }
+
+                function findTopItem(re) {
+                        var lis = menu.children, i, li, a;
+                        for (i = 0; i < lis.length; i++) {
+                                li = lis[i];
+                                if (!li || li.tagName !== 'LI') continue;
+                                a = li.firstElementChild;
+                                if (a && a.tagName === 'A' && re.test(a.getAttribute('href') || '')) return li;
+                        }
+                        return null;
+                }
+
+                /* Requested menu order: Status, Network, System. Only moves an
+                 * item when it is really in the wrong place, so the observer
+                 * settles after one pass. */
+                function reorderMenu() {
+                        var status = findTopItem(/\/admin\/status(?:\/(?!logs|syslog|kernel-log)[^?#]*)?(?:[?#]|$)/);
+                        var network = findTopItem(/\/admin\/network(?:\/(?!firewall)[^?#]*)?(?:[?#]|$)/);
+                        var system = findTopItem(/\/admin\/system(?:\/[^?#]*)?(?:[?#]|$)/);
+                        var moved = false, first = menu.firstElementChild;
+                        try {
+                                if (status && first !== status) {
+                                        menu.insertBefore(status, first);
+                                        moved = true;
+                                }
+                                if (network && status && network !== status.nextElementSibling) {
+                                        menu.insertBefore(network, status.nextElementSibling);
+                                        moved = true;
+                                }
+                                                        if (system && network && system !== network.nextElementSibling) {
+                                menu.insertBefore(system, network.nextElementSibling);
+                                moved = true;
+                        }
+                        /* Keep Logs as the last top-level tab, after the others. */
+                        var logs = findTopItem(/\/admin\/status\/(logs|syslog|kernel-log)(?:[?#]|$)|\/admin\/(logs|syslog)(?:[?#]|$)/);
+                        if (logs) {
+                                var hasVisibleAfter = false, sib = logs.nextElementSibling;
+                                while (sib) {
+                                        if (sib.tagName === 'LI' && !sib.classList.contains('neo-dock-hidden')) { hasVisibleAfter = true; break; }
+                                        sib = sib.nextElementSibling;
+                                }
+                                if (hasVisibleAfter) {
+                                        menu.appendChild(logs);
+                                        moved = true;
+                                }
+                        }
+                        } catch (e) {}
+                        return moved;
+                }
+
+                function colorOf(i) {
+                        var li = links[i] && links[i].parentNode;
+                        var tk = li && li.getAttribute('data-neo-tab');
+                        if (tk && TAB_COLOR[tk]) return TAB_COLOR[tk].slice();
+                        return palette[i % palette.length].slice();
+                }
+
+                function diameter() {
+                        return (small && small.matches) ? 60 : 72;
+                }
+
+                /* Horizontal centers relative to the item strip (offsetLeft /
+                         * offsetWidth chain, not viewport rects). Content coordinates:
+                         * the halo is inside the same scroll area, so scrolling the
+                         * strip moves both. Measurement only, never in rAF. */
+                function measure() {
+                        centers = [];
+                        if (!links.length) return;
+                        var i, a, x, n, guard;
+                        for (i = 0; i < links.length; i++) {
+                                a = links[i];
+                                x = 0;
+                                n = a;
+                                guard = 0;
+                                while (n && n !== items && guard < 12) {
+                                        x += n.offsetLeft || 0;
+                                        n = n.offsetParent;
+                                        guard++;
+                                }
+                                centers.push(x + (a.offsetWidth || 0) / 2);
+                        }
+                }
+
+                function clamp(value, min, max) {
+                        return Math.max(min, Math.min(max, value));
+                }
+
+                /* Only transform and custom properties change here. */
+                function paint() {
+                        var d = diameter(), width = d * (1 + stretch);
+                        halo.style.transform = 'translate3d(' + (position - d / 2).toFixed(2) + 'px,0,0) scaleX(' + (width / d).toFixed(3) + ')';
+                        var l = color.map(function (c) { return c.toFixed(2); }).join(',');
+                        dock.style.setProperty('--neo-light', l);
+                }
+
+                function start() {
+                        if (!frame) {
+                                last = 0;
+                                frame = window.requestAnimationFrame(step);
+                        }
+                }
+
+                function step(time) {
+                        frame = 0;
+                        if (shown < 0) return;
+                        var dt = last ? Math.min((time - last) / 1000, 0.064) : 0;
+                        last = time;
+                        var dragging = !!(gesture && gesture.dragging);
+                        if (reduced && reduced.matches) {
+                                position = target;
+                                velocity = 0;
+                                stretch = 0;
+                                color = targetColor.slice();
+                        } else {
+                                if (!dragging) {
+                                        var omega = 15, delta = position - target, combined = velocity + omega * delta, decay = Math.exp(-omega * dt);
+                                        position = target + (delta + combined * dt) * decay;
+                                        velocity = (velocity - omega * combined * dt) * decay;
+                                }
+                                var desired = dragging ? 0.75 : Math.min(Math.abs(velocity) * 0.0015, 1.15);
+                                stretch += (desired - stretch) * (1 - Math.exp(-14 * dt));
+                                color = color.map(function (c, i) { return c + (targetColor[i] - c) * (1 - Math.exp(-12 * dt)); });
+                        }
+                        paint();
+                        var unsettled = Math.abs(target - position) > 0.015 || Math.abs(velocity) > 0.08 ||
+                                Math.abs(stretch - (dragging ? 0.75 : 0)) > 0.0003 ||
+                                color.some(function (c, i) { return Math.abs(c - targetColor[i]) > 0.03; });
+                        if (unsettled || dragging) {
+                                frame = window.requestAnimationFrame(step);
+                        } else {
+                                position = target;
+                                velocity = 0;
+                                stretch = 0;
+                                color = targetColor.slice();
+                                paint();
+                        }
+                }
+
+                function activate(index) {
+                        var j;
+                        for (j = 0; j < links.length; j++) {
+                                if (j === index) links[j].setAttribute('aria-current', 'page');
+                                else links[j].removeAttribute('aria-current');
+                        }
+                }
+
+                function select(index, snap, mark) {
+                        if (index < 0 || index >= links.length) return;
+                        active = index;
+                        shown = index;
+                        if (mark !== false) activate(index);
+                        if (!centers.length || centers.length !== links.length) measure();
+                        target = centers[index] || 0;
+                        targetColor = colorOf(index).slice();
+                        halo.classList.add('ready');
+                        if (snap || (reduced && reduced.matches)) {
+                                position = target;
+                                velocity = 0;
+                                stretch = 0;
+                                color = targetColor.slice();
+                                paint();
+                                return;
+                        }
+                        start();
+                }
+
+                function nearest(x) {
+                        var best = 0, i;
+                        for (i = 1; i < centers.length; i++) {
+                                if (Math.abs(centers[i] - x) < Math.abs(centers[best] - x)) best = i;
+                        }
+                        return best;
+                }
+
+                function dragColor(x) {
+                        var stops = centers.map(function (center, index) { return { center: center, index: index }; });
+                        stops.sort(function (a, b) { return a.center - b.center; });
+                        var right = -1, i;
+                        for (i = 0; i < stops.length; i++) {
+                                if (stops[i].center >= x) { right = i; break; }
+                        }
+                        if (right <= 0) return colorOf(stops.length ? stops[0].index : 0).slice();
+                        var a = stops[right - 1], b = stops[right], t = (x - a.center) / ((b.center - a.center) || 1);
+                        var pa = colorOf(a.index), pb = colorOf(b.index);
+                        return pa.map(function (c, j) { return c + (pb[j] - c) * t; });
+                }
+
+                function syncActive() {
+                        var found = markedIndex(), i, href, p = location.pathname, bestLen = -1;
+                        if (found < 0) {
+                                for (i = 0; i < links.length; i++) {
+                                        href = links[i].getAttribute('href');
+                                        if (!href || href.charAt(0) !== '/') continue;
+                                        if (href === p || p.indexOf(href) === 0) {
+                                                if (href.length > bestLen) { bestLen = href.length; found = i; }
+                                        }
+                                }
+                        }
+                        if (found >= 0) active = found;
+                        else if (active >= links.length) active = -1;
+                }
+
+                function restore() {
+                        if (menu.children.length) menu.style.display = 'flex';
+                        reorderMenu();
+                        collect();
+                        measure();
+                        syncActive();
+                        if (!links.length) {
+                                shown = -1;
+                                halo.classList.remove('ready');
+                                return;
+                        }
+                        if (active >= 0) {
+                                select(active, true);
+                        } else {
+                                shown = -1;
+                                halo.classList.remove('ready');
+                        }
+                }
+
+                function refresh(snap) {
+                        measure();
+                        if (shown >= 0 && centers[shown] != null) {
+                                target = centers[shown];
+                                if (snap || (reduced && reduced.matches)) {
+                                        position = target;
+                                        velocity = 0;
+                                        stretch = 0;
+                                        color = targetColor.slice();
+                                        paint();
+                                } else {
+                                        start();
+                                }
+                        }
+                }
+
+                /* Position a submenu right below its item and keep it inside the
+                 * viewport. The submenu takes the color of its own tab. */
+                function submenuOf(li) {
+                        var c = li ? li.firstElementChild : null, n;
+                        if (!c) return null;
+                        n = c.nextElementSibling;
+                        while (n) {
+                                if (n.tagName === 'UL') return n;
+                                n = n.nextElementSibling;
+                        }
+                        return null;
+                }
+
+                function indexOfLi(li) {
+                        var a = li ? li.firstElementChild : null;
+                        return a ? links.indexOf(a) : -1;
+                }
+
+                function clearHover() {
+                        var all = menu.querySelectorAll('.neo-hover'), i;
+                        for (i = 0; i < all.length; i++) all[i].classList.remove('neo-hover');
+                }
+
+                function markedIndex() {
+                        var i, found = -1;
+                        for (i = 0; i < links.length; i++) {
+                                if (links[i].getAttribute('aria-current') === 'page' || links[i].classList.contains('active') ||
+                                        (links[i].parentNode && links[i].parentNode.classList.contains('active'))) found = i;
+                        }
+                        return found;
+                }
+
+                function placeSubmenu(li) {
+                        var ul = submenuOf(li);
+                        if (!ul) return;
+                        var i = indexOfLi(li);
+                        if (i >= 0) {
+                                ul.style.setProperty('--neo-tab-light', colorOf(i).join(', '));
+                        }
+                        var c = li.firstElementChild || li;
+                        var r = c.getBoundingClientRect();
+                        var lr = li.getBoundingClientRect();
+                        var w = ul.offsetWidth || 220;
+                        var vw = window.innerWidth || 360;
+                        /* Visual v12: the dropdown is position:absolute inside
+                         * the tab's <li>, so inline left/top must be relative
+                         * to that <li>. Writing viewport coordinates here (the
+                         * v11 bug) shifted every menu far to the right and
+                         * clipped it at the viewport edge. Clamp the desired
+                         * centre in viewport space first, then convert. */
+                        /* Visual v15: open from the tab's own left edge,
+                         * clamped inside the viewport (matches neo.js). */
+                        /* Visual v18: top navigation — open under the
+                         * tab's own left edge, clamped inside the
+                         * viewport (matches neo.js). */
+                        var vh = window.innerHeight || 600;
+                        /* Visual v25: sidebar 220px — the blind menu flies
+                         * out from the sidebar edge (tab right + 8), top
+                         * aligned with its tab and clamped so the last
+                         * item (Reboot) stays inside the viewport. On
+                         * narrow screens the sidebar is a top strip and
+                         * the menu opens under its tab instead. */
+                        var cx, cy;
+                        if (vw <= 880) {
+                                cx = clamp(r.left, 12, Math.max(12, vw - w - 12));
+                                cy = r.bottom + 8;
+                        } else {
+                                cx = clamp(lr.right + 8, 12, Math.max(12, vw - w - 12));
+                                var mh = ul.offsetHeight || 0;
+                                cy = clamp(r.top, 72, Math.max(72, vh - mh - 12));
+                        }
+                        var avail = Math.floor(vh - cy - 12);
+                        ul.style.setProperty('left', (cx - lr.left).toFixed(1) + 'px', 'important');
+                        ul.style.setProperty('top', (cy - lr.top).toFixed(1) + 'px', 'important');
+                        ul.style.bottom = 'auto';
+                        /* Never run past the bottom of the viewport. Long menus
+                         * scroll inside the panel (for example System with Reboot). */
+                        ul.style.maxHeight = Math.max(96, avail) + 'px';
+                }
+
+                function repositionOpen() {
+                        var uls = menu.querySelectorAll('#topmenu > li > ul'), i;
+                        for (i = 0; i < uls.length; i++) {
+                                if (uls[i].style.top) placeSubmenu(uls[i].parentNode);
+                        }
+                }
+
+                menu.addEventListener('mouseover', safe(function (ev) {
+                        var li = ev.target && ev.target.closest ? ev.target.closest('#topmenu > li') : null;
+                        if (!li) return;
+                        var i = indexOfLi(li);
+                        if (i >= 0) {
+                                clearHover();
+                                li.classList.add('neo-hover');
+                                if (i !== active) select(i, false, false);
+                        }
+                        placeSubmenu(li);
+                }));
+
+                menu.addEventListener('mouseleave', safe(function () {
+                        clearHover();
+                        var m = markedIndex();
+                        if (m >= 0 && m !== active) select(m, false, false);
+                }));
+
+                menu.addEventListener('focusin', safe(function (ev) {
+                        var li = ev.target && ev.target.closest ? ev.target.closest('#topmenu > li') : null;
+                        if (li) placeSubmenu(li);
+                }));
+
+                menu.addEventListener('click', safe(function (ev) {
+                        var t = ev.target, a = t && t.closest ? t.closest('#topmenu > li > a') : null;
+                        var i = a ? links.indexOf(a) : -1;
+                        if (i >= 0) select(i, true);
+                        if (!t || !t.closest) return;
+                        var anyA = t.closest('a');
+                        if (!anyA || !menu.contains(anyA)) return;
+                        /* Close an open submenu after a click: drop focus and open
+                         * classes. The click is not cancelled, links still work. */
+                        var j, cur = document.activeElement;
+                        for (j = 0; j < links.length; j++) {
+                                if (links[j].parentNode) links[j].parentNode.classList.remove('neo-open');
+                        }
+                        menu.classList.remove('neo-open');
+                        if (anyA.blur) anyA.blur();
+                        if (cur && cur !== document.body && menu.contains(cur) && cur.blur) cur.blur();
+                }));
+
+                menu.addEventListener('keydown', safe(function (ev) {
+                        var t = ev.target, a = t && t.closest ? t.closest('#topmenu > li > a') : null;
+                        var i = a ? links.indexOf(a) : -1;
+                        if (i < 0) return;
+                        var next = -1;
+                        if (ev.key === 'ArrowLeft') next = (i + 1) % links.length;
+                        else if (ev.key === 'ArrowRight') next = (i - 1 + links.length) % links.length;
+                        else if (ev.key === 'Home') next = 0;
+                        else if (ev.key === 'End') next = links.length - 1;
+                        if (next < 0) return;
+                        ev.preventDefault();
+                        select(next, true);
+                        links[next].focus();
+                }));
+
+                /* Pointer drag along the dock. Touch is left to the native
+                 * horizontal scroll of the item strip. */
+                var gesture = null;
+
+                dock.addEventListener('pointerdown', safe(function (ev) {
+                        if (!ev.isPrimary || ev.button !== 0) return;
+                        if (ev.pointerType === 'touch') return;
+                        /* Start a mouse drag from the item under the pointer. */
+                        var t = ev.target, a = t && t.closest ? t.closest('#topmenu > li > a') : null;
+                        var i = a ? links.indexOf(a) : -1;
+                        if (i >= 0 && i !== active) select(i, true);
+                        gesture = { id: ev.pointerId, startX: ev.clientX, startY: ev.clientY, anchor: position, dragging: false };
+                }));
+
+                dock.addEventListener('pointermove', safe(function (ev) {
+                        if (!gesture || gesture.id !== ev.pointerId) return;
+                        var dx = ev.clientX - gesture.startX, dy = ev.clientY - gesture.startY;
+                        if (!gesture.dragging) {
+                                if (Math.abs(dy) > Math.abs(dx) && Math.abs(dy) > 6) { gesture = null; return; }
+                                if (Math.abs(dx) < 4) return;
+                                gesture.dragging = true;
+                                try { dock.setPointerCapture(ev.pointerId); } catch (e) {}
+                                dock.classList.add('dragging');
+                        }
+                        if (!centers.length) measure();
+                        var scale = 1;
+                        try { scale = items.getBoundingClientRect().width / (items.offsetWidth || 1) || 1; } catch (e) {}
+                        var lo = Math.min.apply(null, centers), hi = Math.max.apply(null, centers);
+                        position = clamp(gesture.anchor + dx / scale, lo, hi);
+                        target = position;
+                        velocity = 0;
+                        targetColor = dragColor(position);
+                        shown = nearest(position);
+                        active = shown;
+                        activate(shown);
+                        paint();
+                        start();
+                }));
+
+                function endGesture(ev) {
+                        if (!gesture || gesture.id !== ev.pointerId) return;
+                        var dragged = gesture.dragging;
+                        gesture = null;
+                        dock.classList.remove('dragging');
+                        try {
+                                if (dock.hasPointerCapture(ev.pointerId)) dock.releasePointerCapture(ev.pointerId);
+                        } catch (e) {}
+                        if (dragged && shown >= 0) select(shown, false);
+                }
+
+                dock.addEventListener('pointerup', safe(endGesture));
+                dock.addEventListener('pointercancel', safe(endGesture));
+                dock.addEventListener('lostpointercapture', safe(endGesture));
+
+                restore();
+
+                if (window.MutationObserver) {
+                        new MutationObserver(function () {
+                                reorderMenu();
+                                collect();
+                                measure();
+                                syncActive();
+                                if (active >= 0 && active < links.length) select(active, shown === active);
+                                else if (!links.length) {
+                                        shown = -1;
+                                        halo.classList.remove('ready');
+                                }
+                        }).observe(menu, { childList: true, subtree: true });
+                }
+
+                window.addEventListener('scroll', safe(function () { refresh(true); repositionOpen(); }), true);
+                items.addEventListener('scroll', safe(function () { refresh(true); }), { passive: true });
+                window.addEventListener('resize', safe(function () { refresh(true); repositionOpen(); }));
+                window.addEventListener('load', safe(function () { refresh(true); }));
+
+                if (window.ResizeObserver) {
+                        var ro = new ResizeObserver(safe(function () { refresh(true); repositionOpen(); }));
+                        ro.observe(dock);
+                        ro.observe(items);
+                        ro.observe(menu);
+                }
+
+                /* Package modal: make dependency lists collapsible. LuCI renders
+                 * them as <li><strong>Dependencies:</strong><ul class="deps">.
+                 * Each list becomes a <details> block, closed by default. */
+                function enhanceDeps() {
+                        var list = document.querySelectorAll('#modal_overlay ul.deps');
+                        var i, ul, li, details, summary, count;
+                        for (i = 0; i < list.length; i++) {
+                                ul = list[i];
+                                if (ul.classList.contains('neo-deps-list')) continue;
+                                li = ul.parentNode;
+                                if (!li || li.tagName !== 'LI') continue;
+                                if (!ul.children.length) continue;
+                                count = ul.children.length;
+                                ul.classList.add('neo-deps-list');
+                                details = document.createElement('details');
+                                details.className = 'neo-deps';
+                                summary = document.createElement('summary');
+                                summary.textContent = 'Dependencies (' + count + ')';
+                                details.appendChild(summary);
+                                try {
+                                        li.appendChild(details);
+                                        details.appendChild(ul);
+                                } catch (e) {}
+                        }
+                }
+
+                var modalWatchTries = 0;
+                function watchModal() {
+                        var ov = document.getElementById('modal_overlay');
+                        if (ov) {
+                                enhanceDeps();
+                                if (window.MutationObserver) {
+                                        new MutationObserver(safe(function () { enhanceDeps(); })).observe(ov, { childList: true, subtree: true });
+                                }
+                                return;
+                        }
+                        if (modalWatchTries++ < 60) setTimeout(watchModal, 200);
+                }
+                if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', watchModal);
+                else watchModal();
+        } catch (e) {}
+})();
+                </script>
