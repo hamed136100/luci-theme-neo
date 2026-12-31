@@ -8,6 +8,30 @@ A dark pink-purple glass theme for the original OpenWrt LuCI interface.
 
 *Preview screenshot with sample data. Your router data will differ.*
 
+## Screenshots
+
+All screenshots are preview renders with sample data — no real router data is shown.
+
+### Status / Overview
+
+![Status overview](screenshots/status.png)
+
+### Network Interfaces
+
+![Network interfaces](screenshots/network.png)
+
+### Wireless
+
+![Wireless](screenshots/wireless.png)
+
+### Software
+
+![Software package manager](screenshots/software.png)
+
+### System Settings
+
+![System settings](screenshots/system.png)
+
 ## Features
 
 - Based on the original LuCI structure: all menus, submenus, pages and forms are preserved.
